@@ -35,13 +35,17 @@ app.get('/api/health', (req, res) => {
   res.json({ status: 'ok', hasGeminiKey: !!process.env.GEMINI_API_KEY });
 });
 
-// API Route: Extract Instructions / Rules from Photo, Camera Capture, or Document
+// API Route: Extract Instructions / Rules from Multiple Photos, Camera Captures, or Documents
 app.post('/api/extract-instructions', async (req, res) => {
   try {
-    const { imageBase64, mimeType } = req.body;
+    const { imageBase64, imagesBase64, mimeType } = req.body;
 
-    if (!imageBase64) {
-      return res.status(400).json({ error: 'Please provide an image or photo to extract rules from.' });
+    const imgList: string[] = imagesBase64 && Array.isArray(imagesBase64) && imagesBase64.length > 0 
+      ? imagesBase64 
+      : imageBase64 ? [imageBase64] : [];
+
+    if (imgList.length === 0) {
+      return res.status(400).json({ error: 'Please provide at least one image or photo to extract rules from.' });
     }
 
     const ai = getGenAI();
@@ -51,30 +55,28 @@ app.post('/api/extract-instructions', async (req, res) => {
       });
     }
 
-    const cleanBase64 = imageBase64.replace(/^data:image\/\w+;base64,/, '');
+    const parts: any[] = [];
+    imgList.forEach((img, idx) => {
+      const cleanBase64 = img.replace(/^data:image\/\w+;base64,/, '');
+      parts.push({
+        inlineData: {
+          mimeType: mimeType || 'image/png',
+          data: cleanBase64,
+        },
+      });
+    });
+
     const prompt = `You are a rule and document extractor.
-Look at this photo or image of a screen/document containing rules, presentation guidelines, corporate brand standards, or instructions.
-Transcribe and extract all guidelines, rules, forbidden elements, and required standards visible in the photo.
+Look at these ${imgList.length} photo(s) or image(s) of screens/documents containing rules, presentation guidelines, corporate brand standards, or instructions.
+Transcribe and extract all guidelines, rules, forbidden elements, and required standards visible across all these images. Combine them into one coherent, unified master set of guidelines.
 Format your output as concise, clear bullet points starting with '• '.
 Do NOT include markdown wrapping or conversational preambles. Output ONLY the extracted bullet points.`;
 
+    parts.push({ text: prompt });
+
     const response = await ai.models.generateContent({
       model: 'gemini-3.6-flash',
-      contents: [
-        {
-          parts: [
-            {
-              inlineData: {
-                mimeType: mimeType || 'image/png',
-                data: cleanBase64,
-              },
-            },
-            {
-              text: prompt,
-            },
-          ],
-        },
-      ],
+      contents: [{ parts }],
       config: {
         temperature: 0.1,
       },
@@ -84,17 +86,21 @@ Do NOT include markdown wrapping or conversational preambles. Output ONLY the ex
     res.json({ instructionsText: extractedText });
   } catch (err: any) {
     console.error('Extract Instructions Error:', err);
-    res.status(500).json({ error: err?.message || 'Failed to extract instructions from image' });
+    res.status(500).json({ error: err?.message || 'Failed to extract instructions from images' });
   }
 });
 
-// API Route: Audit Uploaded Media, Text, or Weblink against Custom Rules
+// API Route: Audit Uploaded Media (Single or Multiple Images up to 15), Text, or Weblink against Custom Rules
 app.post('/api/audit', async (req, res) => {
   try {
-    const { imageBase64, mimeType, ruleset, customInstructions, textContent, weblink, mediaTitle, mediaType } = req.body;
+    const { imageBase64, imagesBase64, mimeType, ruleset, customInstructions, textContent, weblink, mediaTitle, mediaType } = req.body;
 
-    if (!imageBase64 && !textContent && !weblink) {
-      return res.status(400).json({ error: 'Please provide an image, text content, or web link to audit.' });
+    const contentImages: string[] = imagesBase64 && Array.isArray(imagesBase64) && imagesBase64.length > 0 
+      ? imagesBase64 
+      : imageBase64 ? [imageBase64] : [];
+
+    if (contentImages.length === 0 && !textContent && !weblink) {
+      return res.status(400).json({ error: 'Please provide at least one image, text content, or web link to audit.' });
     }
 
     const ai = getGenAI();
@@ -107,33 +113,35 @@ app.post('/api/audit', async (req, res) => {
       try {
         const parts: any[] = [];
 
-        if (imageBase64) {
-          const cleanBase64 = imageBase64.replace(/^data:image\/\w+;base64,/, '');
+        contentImages.forEach((img, idx) => {
+          const cleanBase64 = img.replace(/^data:image\/\w+;base64,/, '');
           parts.push({
             inlineData: {
               mimeType: mimeType || 'image/png',
               data: cleanBase64,
             },
           });
-        }
+        });
 
         const promptText = `
 You are an expert Presentation, Document, and Data Visualization Auditor.
-Your job is to strictly interpret the following INSTRUCTIONS / RULES and give comprehensive, objective feedback on the provided input (image, text content, or link).
+Your job is to strictly interpret the following INSTRUCTIONS / RULES and give comprehensive, objective feedback on the provided input (${contentImages.length} image(s), text content, or link).
 
 ### INSTRUCTIONS / RULEBOOK SOURCE OF TRUTH:
 ${activeRulesText}
 
 ### INPUT TO AUDIT:
-${mediaTitle ? `Title: ${mediaTitle}` : ''}
+${mediaTitle ? `Title / Context: ${mediaTitle}` : ''}
 ${weblink ? `Web Link / Target URL: ${weblink}` : ''}
 ${textContent ? `Written Text / Content:\n"""\n${textContent}\n"""` : ''}
+${contentImages.length > 0 ? `Total Images Provided: ${contentImages.length} slide(s) or page(s).` : ''}
 
 ### EVALUATION INSTRUCTIONS:
 1. Carefully compare every visual element, typography choice, structure, chart style, logo placement, layout pattern, or written text in the input against EVERY instruction provided above.
-2. Identify all PASS items and all VIOLATIONS/FAILURES (e.g. 3D charts, heavy legends, missing footers, wrong font colors, side-tab card borders, ungrounded claims, bullet arrow mismatches).
-3. If an image is provided, estimate percentage bounding boxes (x, y, width, height 0-100) on the image canvas where violations occur.
-4. Return step-by-step actionable remediation fixes for PowerPoint, Figma, Excel, or HTML.
+2. Provide a slide-by-slide or section-by-section analysis for EACH provided image/slide (Slide 1, Slide 2, etc.), detailing precisely what it does well and what needs improvement.
+3. Identify all PASS items and all VIOLATIONS/FAILURES (e.g. 3D charts, heavy legends, missing footers, wrong font colors, side-tab card borders, ungrounded claims, bullet arrow mismatches).
+4. If images are provided, estimate percentage bounding boxes on the image canvas where violations occur.
+5. Return step-by-step actionable remediation fixes for PowerPoint, Figma, Excel, or HTML.
 
 ### REQUIRED OUTPUT JSON SCHEMA:
 Return ONLY a valid JSON object matching this schema:
@@ -148,6 +156,16 @@ Return ONLY a valid JSON object matching this schema:
   },
   "totalRulesChecked": number,
   "totalViolationsCount": number,
+  "slideAnalysis": [
+    {
+      "slideIndex": number,
+      "slideTitle": string,
+      "status": "PASS" | "PARTIAL_PASS" | "FAIL",
+      "whatDoesWell": "Detailed strengths aligned with rules",
+      "needsImprovement": "Detailed areas of non-compliance or improvement needed",
+      "violationsCount": number
+    }
+  ],
   "violations": [
     {
       "id": "v-1",
@@ -157,6 +175,7 @@ Return ONLY a valid JSON object matching this schema:
       "description": "Specific observation of what fails or breaches the instruction",
       "expected": "Exact requirement stated in the instructions",
       "actual": "What was actually found in the user input",
+      "slideIndex": number (1-based index corresponding to the image),
       "location": {
         "x": number (0-100),
         "y": number (0-100),

@@ -40,6 +40,15 @@ export interface BoundingBox {
   height: number; // percentage 0-100
 }
 
+export interface SlideAnalysisItem {
+  slideIndex: number;
+  slideTitle: string;
+  status: ComplianceStatus;
+  whatDoesWell: string;
+  needsImprovement: string;
+  violationsCount: number;
+}
+
 export interface Violation {
   id: string;
   ruleId?: string;
@@ -49,6 +58,7 @@ export interface Violation {
   description: string;
   expected: string;
   actual: string;
+  slideIndex?: number;
   location?: BoundingBox;
   actionableFix: string;
 }
@@ -81,6 +91,7 @@ export interface AuditResult {
   breakdown: AuditScoreBreakdown;
   totalRulesChecked: number;
   totalViolationsCount: number;
+  slideAnalysis?: SlideAnalysisItem[];
   violations: Violation[];
   actionableFixesSummary: string[];
   extractedMetadata?: ExtractedMetadata;

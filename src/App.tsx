@@ -58,6 +58,7 @@ export default function App() {
   // Perform Visual / Custom Audit Call to Server
   const performAudit = async (params: {
     imageBase64?: string;
+    imagesBase64?: string[];
     customInstructions?: string;
     textContent?: string;
     weblink?: string;
@@ -73,6 +74,7 @@ export default function App() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           imageBase64: params.imageBase64,
+          imagesBase64: params.imagesBase64,
           mimeType: 'image/png',
           customInstructions: params.customInstructions,
           textContent: params.textContent,
