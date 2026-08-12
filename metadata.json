@@ -1,0 +1,6 @@
+{
+  "name": "Visual & Document Compliance Auditor",
+  "description": "AI-powered enterprise platform to audit slide decks, worksheets, dashboards, and charts strictly against dynamic user rules and brand guidelines.",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
